@@ -1,0 +1,7 @@
+@import "tailwindcss";
+:root { color-scheme: light; --ink: #16221c; --muted: #69766e; --line: #e5ebe6; --green: #17623e; --wash: #f6f8f6; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--wash); color: var(--ink); font-family: Arial, Helvetica, sans-serif; }
+button,input,select,textarea { font: inherit; }
+button { cursor: pointer; }
+.num { font-variant-numeric: tabular-nums; }
