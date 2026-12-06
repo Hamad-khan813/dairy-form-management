@@ -7,19 +7,23 @@ import { audit } from "@/lib/services/audit";
 const startOfDay = (value: string) => new Date(`${value}T00:00:00.000Z`);
 const toGrams = (kg: number) => Math.round(kg * 1000);
 const toMinor = (wholeCurrency: number) => wholeCurrency * 100;
+const businessToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: process.env.APP_TIMEZONE ?? "Asia/Karachi", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 
 export async function getDailySheet(date: string) {
   const onDate = startOfDay(date);
   const customers = await prisma.customer.findMany({ where: { status: "ACTIVE", isDeleted: false }, include: { rates: { where: { isDeleted: false, effectiveFrom: { lte: onDate } } } }, orderBy: { name: "asc" } });
-  const sales = await prisma.sale.findMany({ where: { date: onDate, isDeleted: false } });
+  const [sales, payments] = await Promise.all([prisma.sale.findMany({ where: { date: onDate, isDeleted: false } }), prisma.customerPayment.findMany({ where: { date: onDate, isDeleted: false } })]);
   const byCustomer = new Map(sales.filter((s) => s.customerId).map((s) => [s.customerId!, s]));
+  const paidByCustomer = new Map<string, number>();
+  for (const payment of payments) paidByCustomer.set(payment.customerId, (paidByCustomer.get(payment.customerId) ?? 0) + payment.amountMinor);
   const settings = await getSettings();
   return customers.map((c) => {
     const sale = byCustomer.get(c.id);
     const rate = lookupRate(c.rates, onDate)?.rateMinorPerKg ?? toMinor(settings.standardSellRate);
     const grams = sale?.qtyGrams ?? c.defaultQtyGrams;
     const amount = sale?.amountMinor ?? amountMinorFromGrams(grams, rate, settings.rounding);
-    return { customerId: c.id, name: c.name, cycle: c.cycle, qtyGrams: grams, rateMinorPerKg: sale?.rateMinorPerKg ?? rate, amountMinor: amount, paidNowMinor: sale?.paidNowMinor ?? 0, noMilk: sale?.qtyGrams === 0, saved: Boolean(sale), saleId: sale?.id };
+    const paidNowMinor = (sale?.paidNowMinor ?? 0) + (paidByCustomer.get(c.id) ?? 0);
+    return { customerId: c.id, name: c.name, cycle: c.cycle, qtyGrams: grams, rateMinorPerKg: sale?.rateMinorPerKg ?? rate, amountMinor: amount, paidNowMinor, noMilk: sale?.qtyGrams === 0, saved: Boolean(sale), saleId: sale?.id };
   });
 }
 
@@ -35,7 +39,9 @@ export async function confirmSales(userId: string, date: string, rows: { custome
     const rate = lookupRate(customer.rates, onDate)?.rateMinorPerKg ?? toMinor(settings.standardSellRate);
     const amountMinor = amountMinorFromGrams(grams, rate, settings.rounding);
     const existing = await prisma.sale.findFirst({ where: { date: onDate, customerId: customer.id, isDeleted: false } });
-    const data = { date: onDate, customerId: customer.id, qtyGrams: grams, rateMinorPerKg: rate, amountMinor, unpaidDaily: customer.cycle === "DAILY" && amountMinor > 0, createdById: userId };
+    const payments = await prisma.customerPayment.findMany({ where: { customerId: customer.id, date: onDate, isDeleted: false } });
+    const paidOnDay = payments.reduce((sum, payment) => sum + payment.amountMinor, 0);
+    const data = { date: onDate, customerId: customer.id, qtyGrams: grams, rateMinorPerKg: rate, amountMinor, unpaidDaily: customer.cycle === "DAILY" && amountMinor > paidOnDay + (existing?.paidNowMinor ?? 0), createdById: userId };
     if (existing) {
       const changed = await prisma.sale.update({ where: { id: existing.id }, data: { ...data, createdById: existing.createdById } });
       await audit(userId, "sales", existing.id, "UPDATE", existing, changed);
@@ -50,6 +56,7 @@ export async function confirmSales(userId: string, date: string, rows: { custome
 }
 
 export async function createWalkIn(userId: string, input: { date: string; kg: number; rate: number; paidNow: number; note?: string }) {
+  if (input.date > businessToday()) throw new Error("Sales cannot be dated in the future");
   const grams = toGrams(input.kg);
   const settings = await getSettings();
   const rateMinor = toMinor(input.rate);
@@ -61,12 +68,14 @@ export async function createWalkIn(userId: string, input: { date: string; kg: nu
 }
 
 export async function createCustomerPayment(userId: string, customerId: string, input: { date: string; amount: number; method: "CASH" | "BANK_TRANSFER" | "MOBILE_WALLET"; note?: string }) {
+  if (input.date > businessToday()) throw new Error("Payments cannot be dated in the future");
   const created = await prisma.customerPayment.create({ data: { customerId, date: startOfDay(input.date), amountMinor: toMinor(input.amount), method: input.method, note: input.note, createdById: userId } });
   await audit(userId, "customer_payments", created.id, "CREATE", null, created);
   return created;
 }
 
 export async function createSupplierPayment(userId: string, supplierId: string, input: { date: string; amount: number; method: "CASH" | "BANK_TRANSFER" | "MOBILE_WALLET"; note?: string; type?: "PAYMENT" | "ADVANCE" | "DEDUCTION" }) {
+  if (input.date > businessToday()) throw new Error("Payments cannot be dated in the future");
   const created = await prisma.supplierPayment.create({ data: { supplierId, date: startOfDay(input.date), amountMinor: toMinor(input.amount), method: input.method, type: input.type ?? "PAYMENT", note: input.note, createdById: userId } });
   await audit(userId, "supplier_payments", created.id, "CREATE", null, created);
   return created;
