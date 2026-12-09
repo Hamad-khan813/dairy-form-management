@@ -7,12 +7,40 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-enum Role { OWNER STAFF }
-enum BillingCycle { DAILY WEEKLY MONTHLY }
-enum CustomerStatus { ACTIVE PAUSED STOPPED }
-enum PaymentMethod { CASH BANK_TRANSFER MOBILE_WALLET }
-enum SupplierPaymentType { PAYMENT ADVANCE DEDUCTION }
-enum RoundingRule { NEAREST FLOOR CEILING }
+enum Role {
+  OWNER
+  STAFF
+}
+
+enum BillingCycle {
+  DAILY
+  WEEKLY
+  MONTHLY
+}
+
+enum CustomerStatus {
+  ACTIVE
+  PAUSED
+  STOPPED
+}
+
+enum PaymentMethod {
+  CASH
+  BANK_TRANSFER
+  MOBILE_WALLET
+}
+
+enum SupplierPaymentType {
+  PAYMENT
+  ADVANCE
+  DEDUCTION
+}
+
+enum RoundingRule {
+  NEAREST
+  FLOOR
+  CEILING
+}
 
 model User {
   id String @id @default(cuid())

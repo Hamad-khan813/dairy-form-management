@@ -67,6 +67,29 @@ export async function createWalkIn(userId: string, input: { date: string; kg: nu
   return created;
 }
 
+export async function recordCustomerSale(userId: string, input: { customerId: string; date: string; kg: number }) {
+  if (input.date > businessToday()) throw new Error("Sales cannot be dated in the future");
+  const date = startOfDay(input.date);
+  const customer = await prisma.customer.findUnique({ where: { id: input.customerId }, include: { rates: { where: { isDeleted: false, effectiveFrom: { lte: date } } } } });
+  if (!customer || customer.isDeleted) throw new Error("Customer not found");
+  const existing = await prisma.sale.findFirst({ where: { customerId: customer.id, date, isDeleted: false } });
+  const settings = await getSettings();
+  const grams = toGrams(input.kg);
+  const rate = lookupRate(customer.rates, date)?.rateMinorPerKg ?? toMinor(settings.standardSellRate);
+  const amountMinor = amountMinorFromGrams(grams, rate, settings.rounding);
+  const payments = await prisma.customerPayment.findMany({ where: { customerId: customer.id, date, isDeleted: false } });
+  const paidNowMinor = existing?.paidNowMinor ?? 0;
+  const data = { date, customerId: customer.id, qtyGrams: grams, rateMinorPerKg: rate, amountMinor, paidNowMinor, unpaidDaily: customer.cycle === "DAILY" && amountMinor > paidNowMinor + payments.reduce((sum, payment) => sum + payment.amountMinor, 0), createdById: userId };
+  if (existing) {
+    const updated = await prisma.sale.update({ where: { id: existing.id }, data: { ...data, createdById: existing.createdById } });
+    await audit(userId, "sales", existing.id, "UPDATE", existing, updated);
+    return updated;
+  }
+  const created = await prisma.sale.create({ data });
+  await audit(userId, "sales", created.id, "CREATE", null, created);
+  return created;
+}
+
 export async function createCustomerPayment(userId: string, customerId: string, input: { date: string; amount: number; method: "CASH" | "BANK_TRANSFER" | "MOBILE_WALLET"; note?: string }) {
   if (input.date > businessToday()) throw new Error("Payments cannot be dated in the future");
   const created = await prisma.customerPayment.create({ data: { customerId, date: startOfDay(input.date), amountMinor: toMinor(input.amount), method: input.method, note: input.note, createdById: userId } });
@@ -96,6 +119,14 @@ export async function saveSupplier(userId: string, input: { id?: string; name: s
   return created;
 }
 
+export async function setSupplierActive(userId: string, supplierId: string, isActive: boolean) {
+  const old = await prisma.supplier.findUniqueOrThrow({ where: { id: supplierId } });
+  if (old.isDeleted) throw new Error("Supplier not found");
+  const updated = await prisma.supplier.update({ where: { id: supplierId }, data: { isActive } });
+  await audit(userId, "suppliers", supplierId, isActive ? "RESUME_SUPPLY" : "PAUSE_SUPPLY", old, updated);
+  return updated;
+}
+
 export async function saveSupplierRate(userId: string, supplierId: string, rate: number, effectiveDate: string, note?: string) {
   const date = startOfDay(effectiveDate);
   const existing = await prisma.supplierRate.findFirst({ where: { supplierId, effectiveFrom: date, isDeleted: false } });
@@ -108,6 +139,8 @@ export async function saveSupplierRate(userId: string, supplierId: string, rate:
 export async function createPurchase(userId: string, input: { supplierId: string; date: string; kg: number; rate?: number; note?: string }) {
   const date = startOfDay(input.date);
   const supplier = await prisma.supplier.findUniqueOrThrow({ where: { id: input.supplierId }, include: { rates: { where: { isDeleted: false, effectiveFrom: { lte: date } } } } });
+  if (supplier.isDeleted) throw new Error("Supplier not found");
+  if (!supplier.isActive && input.date >= businessToday()) throw new Error("This supplier's supply is paused");
   const settings = await getSettings();
   const rate = input.rate ?? (lookupRate(supplier.rates, date)?.rateMinorPerKg ?? toMinor(settings.standardBuyRate)) / 100;
   const rateMinor = toMinor(rate);
