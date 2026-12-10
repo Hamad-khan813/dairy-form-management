@@ -13,11 +13,14 @@
     "test:watch": "vitest",
     "db:push": "prisma db push",
     "db:seed": "tsx prisma/seed.ts",
-    "db:setup": "prisma db push && prisma db seed"
+    "db:setup": "prisma db push && prisma db seed",
+    "db:migrate:sqlite": "prisma generate --schema prisma/legacy/schema.prisma && tsx prisma/migrate-sqlite-to-postgres.ts"
   },
   "dependencies": {
     "@next/env": "16.5.0",
     "@prisma/client": "^6.19.0",
+    "@supabase/ssr": "^0.12.7",
+    "@supabase/supabase-js": "^2.120.0",
     "bcryptjs": "^3.0.2",
     "jose": "^6.1.0",
     "lucide-react": "^0.468.0",

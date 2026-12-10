@@ -1,0 +1,219 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../../generated/legacy-client"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("LEGACY_DATABASE_URL")
+}
+
+enum Role {
+  OWNER
+  STAFF
+}
+
+enum BillingCycle {
+  DAILY
+  WEEKLY
+  MONTHLY
+}
+
+enum CustomerStatus {
+  ACTIVE
+  PAUSED
+  STOPPED
+}
+
+enum PaymentMethod {
+  CASH
+  BANK_TRANSFER
+  MOBILE_WALLET
+}
+
+enum SupplierPaymentType {
+  PAYMENT
+  ADVANCE
+  DEDUCTION
+}
+
+enum RoundingRule {
+  NEAREST
+  FLOOR
+  CEILING
+}
+
+model User {
+  id String @id @default(cuid())
+  name String
+  username String @unique
+  phone String? @unique
+  passwordHash String
+  role Role @default(STAFF)
+  isActive Boolean @default(true)
+  isDeleted Boolean @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdById String?
+  sessions Session[]
+  auditLogs AuditLog[]
+}
+
+model Session {
+  id String @id @default(cuid())
+  tokenHash String @unique
+  userId String
+  user User @relation(fields: [userId], references: [id])
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+}
+
+model Setting {
+  key String @id
+  value String
+  updatedAt DateTime @updatedAt
+  updatedById String?
+}
+
+model Customer {
+  id String @id @default(cuid())
+  name String
+  phone String?
+  address String?
+  notes String?
+  cycle BillingCycle @default(DAILY)
+  defaultQtyGrams Int @default(0)
+  status CustomerStatus @default(ACTIVE)
+  openingBalanceMinor Int @default(0)
+  isDeleted Boolean @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdById String
+  rates CustomerRate[]
+  sales Sale[]
+  payments CustomerPayment[]
+}
+
+model CustomerRate {
+  id String @id @default(cuid())
+  customerId String
+  customer Customer @relation(fields: [customerId], references: [id])
+  rateMinorPerKg Int
+  effectiveFrom DateTime
+  note String?
+  isDeleted Boolean @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdById String
+  @@index([customerId, effectiveFrom])
+}
+
+model Sale {
+  id String @id @default(cuid())
+  date DateTime
+  customerId String?
+  customer Customer? @relation(fields: [customerId], references: [id])
+  qtyGrams Int
+  rateMinorPerKg Int
+  amountMinor Int
+  paidNowMinor Int @default(0)
+  note String?
+  unpaidDaily Boolean @default(false)
+  isDeleted Boolean @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdById String
+  @@index([date, customerId])
+}
+
+model CustomerPayment {
+  id String @id @default(cuid())
+  date DateTime
+  customerId String
+  customer Customer @relation(fields: [customerId], references: [id])
+  amountMinor Int
+  method PaymentMethod
+  note String?
+  isDeleted Boolean @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdById String
+  @@index([customerId, date])
+}
+
+model Supplier {
+  id String @id @default(cuid())
+  name String
+  phone String?
+  location String?
+  notes String?
+  paymentTerms BillingCycle @default(DAILY)
+  openingBalanceMinor Int @default(0)
+  isActive Boolean @default(true)
+  isDeleted Boolean @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdById String
+  rates SupplierRate[]
+  purchases Purchase[]
+  payments SupplierPayment[]
+}
+
+model SupplierRate {
+  id String @id @default(cuid())
+  supplierId String
+  supplier Supplier @relation(fields: [supplierId], references: [id])
+  rateMinorPerKg Int
+  effectiveFrom DateTime
+  note String?
+  isDeleted Boolean @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdById String
+  @@index([supplierId, effectiveFrom])
+}
+
+model Purchase {
+  id String @id @default(cuid())
+  date DateTime
+  supplierId String
+  supplier Supplier @relation(fields: [supplierId], references: [id])
+  qtyGrams Int
+  rateMinorPerKg Int
+  amountMinor Int
+  note String?
+  isDeleted Boolean @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdById String
+  @@index([date, supplierId])
+}
+
+model SupplierPayment {
+  id String @id @default(cuid())
+  date DateTime
+  supplierId String
+  supplier Supplier @relation(fields: [supplierId], references: [id])
+  amountMinor Int
+  type SupplierPaymentType @default(PAYMENT)
+  method PaymentMethod @default(CASH)
+  note String?
+  isDeleted Boolean @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdById String
+  @@index([supplierId, date])
+}
+
+model AuditLog {
+  id String @id @default(cuid())
+  userId String
+  user User @relation(fields: [userId], references: [id])
+  tableName String
+  recordId String
+  action String
+  oldValue String?
+  newValue String?
+  timestamp DateTime @default(now())
+  @@index([tableName, recordId, timestamp])
+}

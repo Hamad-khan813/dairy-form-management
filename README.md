@@ -12,11 +12,22 @@ Phase 1 MVP for a single village dairy farm. It records kg of milk sold and boug
 ```powershell
 Copy-Item .env.example .env
 npm.cmd install
-npm.cmd run db:setup
+npm.cmd run db:push
+npm.cmd run db:seed
 npm.cmd run dev
 ```
 
-Open <http://localhost:3000>. Development uses SQLite. Prisma models are portable to PostgreSQL; switch the Prisma datasource provider and `DATABASE_URL` for a production PostgreSQL deployment.
+Open <http://localhost:3000>. The app uses the Supabase PostgreSQL database through Prisma. Set `DATABASE_URL` to the Supabase transaction-pooler URL (port `6543`) and `DIRECT_URL` to the session-pooler URL (port `5432`) before running database commands. Get both connection strings from Supabase's Connect dialog and keep them in the ignored `.env` file. The direct database endpoint may be IPv6-only and unreachable from IPv4-only networks. The project URL and publishable API key are not PostgreSQL credentials and are not used by Prisma.
+
+### Migrate existing SQLite data
+
+The original local database is `prisma/dev.db`. To preserve its users, settings, customers, suppliers, ledger records, and audit history:
+
+1. Keep that file in place and set `LEGACY_DATABASE_URL="file:../dev.db"` in `.env`.
+2. Set the Supabase `DATABASE_URL` and `DIRECT_URL` values in `.env`.
+3. Run `npm.cmd run db:push`, then `npm.cmd run db:migrate:sqlite`.
+
+Stop the app while migrating. The migration refuses to write if any of the app's tables in Supabase already contain records. It preserves record IDs and invalidates existing login sessions, so users must sign in again. For a new, empty farm instead, run `npm.cmd run db:setup` to create the schema and seed sample records.
 
 ## Seed logins
 
@@ -29,7 +40,9 @@ Change these passwords and set a random `SESSION_SECRET` before any non-local de
 
 | Name | Purpose | Default |
 | --- | --- | --- |
-| `DATABASE_URL` | Prisma connection string | `file:./dev.db` |
+| `DATABASE_URL` | Supabase PostgreSQL transaction-pooler URL for Prisma | Set in `.env` |
+| `DIRECT_URL` | Supabase session-pooler URL for Prisma schema commands | Set in `.env` |
+| `LEGACY_DATABASE_URL` | SQLite source used by the one-time migration | `file:../dev.db` |
 | `SESSION_SECRET` | Reserved deployment secret for session hardening | Set a random 32+ character value |
 | `APP_TIMEZONE` | Farm business timezone | `Asia/Karachi` |
 
