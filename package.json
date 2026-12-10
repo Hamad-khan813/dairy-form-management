@@ -4,14 +4,15 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "postinstall": "prisma generate",
-    "build": "prisma generate && next build",
+    "postinstall": "npm run db:generate",
+    "build": "npm run db:generate && next build",
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
     "db:push": "prisma db push",
+    "db:generate": "prisma generate && prisma generate --schema prisma/legacy/schema.prisma",
     "db:seed": "tsx prisma/seed.ts",
     "db:setup": "prisma db push && prisma db seed",
     "db:migrate:sqlite": "prisma generate --schema prisma/legacy/schema.prisma && tsx prisma/migrate-sqlite-to-postgres.ts"
